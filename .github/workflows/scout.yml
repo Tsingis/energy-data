@@ -15,7 +15,6 @@ jobs:
     permissions:
       id-token: write
       contents: read
-      pull-requests: write
     strategy:
       fail-fast: false
       matrix:
@@ -59,14 +58,130 @@ jobs:
           summary: true
           format: json
           exit-code: true
+  recommend-client:
+    runs-on: ubuntu-latest
+    needs: scan
+    if: ${{ !cancelled() }}
+    outputs:
+      refresh_available: ${{ steps.recommendations.outcome == 'success' && steps.recommendations.outputs.recommendations != '' }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Login to Docker registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ${{ vars.DOCKER_REGISTRY }}
+          logout: true
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          logout: true
+      - name: Login to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ secrets.PROJECT_ID }}
+          workload_identity_provider: ${{ secrets.IDENTITY_PROVIDER }}
+      - name: Configure Docker for registry
+        run: gcloud auth configure-docker ${{ vars.REPOSITORY_SERVER }} --quiet
       - name: Image recommendations
-        if: ${{ always() && (success() || steps.image-cves.outcome == 'failure') }}
+        id: recommendations
         uses: docker/scout-action@b265cd48f8a1451d2680815b3e8dc4ed65ee16e7 # v1.30.0
         continue-on-error: true
         with:
           command: recommendations
-          image: ${{ vars.REPOSITORY_SERVER }}/${{ secrets.PROJECT_ID }}/${{ vars.REPOSITORY_NAME }}/${{ matrix.image_tag }}
-          only-severities: ${{ inputs.severities || 'critical,high' }}
-          only-fixed: true
+          image: ${{ vars.REPOSITORY_SERVER }}/${{ secrets.PROJECT_ID }}/${{ vars.REPOSITORY_NAME }}/${{ vars.CLIENT_IMAGE_TAG }}
+          only-refresh: true
           summary: true
-          format: json
+
+  build-client:
+    needs: recommend-client
+    if: ${{ !cancelled() && needs.recommend-client.outputs.refresh_available == 'true' }}
+    permissions:
+      id-token: write
+      contents: read
+    uses: ./.github/workflows/client-build.yml
+    secrets:
+      IDENTITY_PROVIDER: ${{ secrets.IDENTITY_PROVIDER }}
+      PROJECT_ID: ${{ secrets.PROJECT_ID }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  deploy-client:
+    needs:
+      - recommend-client
+      - build-client
+    if: ${{ !cancelled() && needs.recommend-client.outputs.refresh_available == 'true' && needs.build-client.result == 'success' }}
+    permissions:
+      id-token: write
+      contents: read
+    uses: ./.github/workflows/client-deploy.yml
+    secrets: inherit
+
+  recommend-server:
+    runs-on: ubuntu-latest
+    needs: scan
+    if: ${{ !cancelled() }}
+    outputs:
+      refresh_available: ${{ steps.recommendations.outcome == 'success' && steps.recommendations.outputs.recommendations != '' }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Login to Docker registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ${{ vars.DOCKER_REGISTRY }}
+          logout: true
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          logout: true
+      - name: Login to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ secrets.PROJECT_ID }}
+          workload_identity_provider: ${{ secrets.IDENTITY_PROVIDER }}
+      - name: Configure Docker for registry
+        run: gcloud auth configure-docker ${{ vars.REPOSITORY_SERVER }} --quiet
+      - name: Image recommendations
+        id: recommendations
+        uses: docker/scout-action@b265cd48f8a1451d2680815b3e8dc4ed65ee16e7 # v1.30.0
+        continue-on-error: true
+        with:
+          command: recommendations
+          image: ${{ vars.REPOSITORY_SERVER }}/${{ secrets.PROJECT_ID }}/${{ vars.REPOSITORY_NAME }}/${{ vars.SERVER_IMAGE_TAG }}
+          only-refresh: true
+          summary: true
+
+  build-server:
+    needs: recommend-server
+    if: ${{ !cancelled() && needs.recommend-server.outputs.refresh_available == 'true' }}
+    permissions:
+      id-token: write
+      contents: read
+    uses: ./.github/workflows/server-build.yml
+    secrets:
+      IDENTITY_PROVIDER: ${{ secrets.IDENTITY_PROVIDER }}
+      PROJECT_ID: ${{ secrets.PROJECT_ID }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  deploy-server:
+    needs:
+      - recommend-server
+      - build-server
+    if: ${{ !cancelled() && needs.recommend-server.outputs.refresh_available == 'true' && needs.build-server.result == 'success' }}
+    permissions:
+      id-token: write
+      contents: read
+    uses: ./.github/workflows/server-deploy.yml
+    secrets: inherit
