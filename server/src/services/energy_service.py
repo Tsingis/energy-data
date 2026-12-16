@@ -2,7 +2,7 @@ import os
 import urllib.parse
 from datetime import datetime
 
-import httpx
+import httpx2
 
 from src.enums.dataset import Dataset
 from src.models.energy import Energy, EnergyApiResponse, EnergyResponse
@@ -39,7 +39,7 @@ class EnergyService:
             "Content-Type": "application/json",
             "x-api-key": self.api_key,
         }
-        async with httpx.AsyncClient() as client:
+        async with httpx2.AsyncClient() as client:
             response = await client.get(url, headers=headers)
             response.raise_for_status()
             data = response.json()

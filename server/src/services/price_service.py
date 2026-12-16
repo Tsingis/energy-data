@@ -1,6 +1,6 @@
 from datetime import datetime
 
-import httpx
+import httpx2
 
 from src.models.price import Price, PriceApiResponse, PriceResponse
 
@@ -13,7 +13,7 @@ class PriceService:
         """
         Fetches prices in cents / kWh
         """
-        async with httpx.AsyncClient() as client:
+        async with httpx2.AsyncClient() as client:
             response = await client.get(self.base_url)
             response.raise_for_status()
             data = response.json()
