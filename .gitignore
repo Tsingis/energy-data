@@ -11,3 +11,4 @@ tsconfig.tsbuildinfo
 *.tfstate*
 *.tfvars
 tfplan
+gixy-report.json
